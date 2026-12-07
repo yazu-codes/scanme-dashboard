@@ -117,6 +117,11 @@ const VIEW_MODES = [
     label: 'Visitors',
     icon: 'pi pi-users',
   },
+  {
+    value: 'sources',
+    label: 'Sources',
+    icon: 'pi pi-compass',
+  },
 ]
 
 const SORTS = [
@@ -161,6 +166,271 @@ const VISITOR_SORTS = [
 ]
 
 /*
+|--------------------------------------------------------------------------
+| Page views and where they came from
+|--------------------------------------------------------------------------
+|
+| corresponding_item_name is overloaded: on an item event it holds the
+| dish, on a page view it holds the URL the visitor arrived from. One
+| predicate decides which, so the two readings can never drift apart.
+|
+*/
+
+function isPageView(
+  name
+) {
+  return (
+    name === 'view' ||
+    name.startsWith('view_')
+  )
+}
+
+/*
+ * A view's value is `<path>|<origin>`, split on the FIRST pipe - a path
+ * can never contain a raw one, it would arrive percent-encoded.
+ *
+ * The origin half is only written on the first view of a DIRECT visit,
+ * so its absence is not "direct": it means this view was either a later
+ * step in a visit or the landing after a scan. Anything counting pages
+ * has to use the left half, or /vision-cafe and /vision-cafe|direct
+ * become two different pages.
+ */
+function splitViewValue(
+  raw
+) {
+  const text =
+    String(raw ?? '').trim()
+
+  const pipe =
+    text.indexOf('|')
+
+  if (pipe === -1) {
+    return {
+      path: text,
+      origin: '',
+    }
+  }
+
+  return {
+    path:
+      text.slice(0, pipe),
+
+    origin:
+      text
+        .slice(pipe + 1)
+        .trim(),
+  }
+}
+
+/*
+ * tapmy.menu is a real source, not noise: it means the visitor arrived
+ * from the clients page, a homepage logo or the blog. Worth knowing on
+ * its own rather than folded into "other".
+ */
+const OWN_HOSTS = [
+  'tapmy.menu',
+  'localhost',
+  '127.0.0.1',
+]
+
+/*
+ * Matched as substrings against the host AND the whole URL, so google.bg,
+ * google.com and www.google.co.uk all land in one bucket without listing
+ * domains a country at a time.
+ *
+ * ORDER MATTERS. Maps has to be tested before search, or
+ * google.com/maps/place/... is filed as a search. Each rule is checked
+ * in turn and the first hit wins.
+ *
+ * Messaging is kept apart from social because for a restaurant they are
+ * different stories: a link forwarded in Viber is word of mouth, a post
+ * on Instagram is marketing.
+ */
+const SOURCE_RULES = [
+  {
+    id: 'maps',
+    label: 'Maps and reviews',
+    icon: 'pi pi-map-marker',
+    needles: ['maps.google', 'google.com/maps', '/maps/', 'tripadvisor.', 'foursquare.', 'yelp.', 'zomato.', 'waze.'],
+  },
+  {
+    id: 'email',
+    label: 'Email',
+    icon: 'pi pi-envelope',
+    needles: ['mail.google', 'mail.yahoo', 'outlook.', 'webmail.', 'com.google.android.gm', 'mail.ru'],
+  },
+  {
+    id: 'messaging',
+    label: 'Messaging',
+    icon: 'pi pi-comments',
+    needles: ['whatsapp', 'telegram', 'messenger', 'viber', 't.me', 'wa.me', 'com.whatsapp', 'org.telegram'],
+  },
+  {
+    id: 'social',
+    label: 'Social',
+    icon: 'pi pi-share-alt',
+    needles: ['instagram', 'facebook', 'fb.com', 'fb.me', 'tiktok', 'twitter.', 'x.com', 'pinterest.', 'linkedin.', 'snapchat', 'reddit.', 'com.zhiliaoapp'],
+  },
+  {
+    id: 'search',
+    label: 'Search',
+    icon: 'pi pi-search',
+    needles: ['google.', 'bing.', 'duckduckgo.', 'yahoo.', 'yandex.', 'ecosia.', 'search.', 'googlequicksearchbox'],
+  },
+]
+
+/*
+ * Returns both the host and the raw string, because the two carry
+ * different things: `viber://chat` has a useless host but an obvious
+ * scheme, and `android-app://com.google.android.gm` identifies the app
+ * in what the parser calls the hostname.
+ */
+function parseOrigin(
+  origin
+) {
+  const raw =
+    String(origin || '').trim()
+
+  if (!raw) {
+    return {
+      host: '',
+      full: '',
+      scheme: '',
+    }
+  }
+
+  const schemed =
+    raw.match(
+      /^([a-z][a-z0-9+.-]*):\/\//i
+    )
+
+  const full =
+    raw.toLowerCase()
+
+  try {
+    const url =
+      new URL(
+        schemed
+          ? raw
+          : `https://${raw}`
+      )
+
+    return {
+      host:
+        url
+          .hostname
+          .replace(/^www\./, '')
+          .toLowerCase(),
+
+      full,
+
+      scheme:
+        schemed
+          ? schemed[1].toLowerCase()
+          : 'https',
+    }
+  } catch {
+    return {
+      host:
+        full
+          .replace(/^www\./, '')
+          .split('/')[0],
+
+      full,
+
+      scheme:
+        schemed
+          ? schemed[1].toLowerCase()
+          : '',
+    }
+  }
+}
+
+/*
+ * Only called when an origin is actually present. Two literals arrive
+ * instead of a URL: `direct` for no referrer at all, and `null` where an
+ * Android app referrer has no web origin to report.
+ */
+function classifyOrigin(
+  origin
+) {
+  const raw =
+    String(origin || '')
+      .trim()
+      .toLowerCase()
+
+  if (
+    !raw ||
+    raw === 'direct'
+  ) {
+    return {
+      id: 'direct',
+      label: 'Typed, bookmark or NFC',
+      icon: 'pi pi-bookmark',
+      host: '',
+    }
+  }
+
+  if (
+    raw === 'null' ||
+    raw === 'undefined'
+  ) {
+    return {
+      id: 'app',
+      label: 'App, origin withheld',
+      icon: 'pi pi-mobile',
+      host: '',
+    }
+  }
+
+  const { host, full } =
+    parseOrigin(raw)
+
+  if (
+    OWN_HOSTS.some(
+      own =>
+        host === own ||
+        host.endsWith(`.${own}`)
+    )
+  ) {
+    return {
+      id: 'tapmymenu',
+      label: 'TapMyMenu pages',
+      icon: 'pi pi-home',
+      host,
+    }
+  }
+
+  const rule =
+    SOURCE_RULES.find(
+      entry =>
+        entry.needles.some(
+          needle =>
+            host.includes(needle) ||
+            full.includes(needle)
+        )
+    )
+
+  if (rule) {
+    return {
+      id: rule.id,
+      label: rule.label,
+      icon: rule.icon,
+      host,
+    }
+  }
+
+  // Keeps its own host as the label, so an ordinary referrer that isn't
+  // in the rules above shows up by name instead of as "Other".
+  return {
+    id: `site:${host}`,
+    label: host || raw,
+    icon: 'pi pi-globe',
+    host,
+  }
+}
+
+/*
  * Matched by prefix rather than exact name, so related
  * events added later - code_scan_review,
  * code_scan_failed, a future qr_scan_download - fall
@@ -182,9 +452,7 @@ const QUICK_FILTERS = [
     value: 'views',
     label: 'Page views',
     icon: 'pi pi-eye',
-    match: name =>
-      name === 'view' ||
-      name.startsWith('view_'),
+    match: isPageView,
   },
   {
     value: 'items',
@@ -480,6 +748,25 @@ function normaliseRow(
     row.IPHash ??
     ''
 
+  const name =
+    row.name ?? ''
+
+  /*
+   * One column, three meanings. Splitting it here means every count
+   * downstream is of one thing: before this, stats.items was adding
+   * page paths to the dish tally.
+   */
+  const overloaded =
+    row.corresponding_item_name ?? ''
+
+  const pageView =
+    isPageView(name)
+
+  const view =
+    pageView
+      ? splitViewValue(overloaded)
+      : null
+
   return {
     id:
       row.id,
@@ -487,11 +774,29 @@ function normaliseRow(
     clientId:
       row.client_id ?? '',
 
-    name:
-      row.name ?? '',
+    name,
 
     item:
-      row.corresponding_item_name ?? '',
+      pageView
+        ? ''
+        : overloaded,
+
+    path:
+      view
+        ? view.path
+        : '',
+
+    origin:
+      view
+        ? view.origin
+        : '',
+
+    // Present only on the first view of a direct visit, which is the
+    // only row that knows where the visitor came from.
+    source:
+      view && view.origin
+        ? classifyOrigin(view.origin)
+        : null,
 
     ipHash:
       String(rawHash).trim(),
@@ -755,6 +1060,12 @@ const filteredEvents =
           event.item
             .toLowerCase()
             .includes(term) ||
+          event.origin
+            .toLowerCase()
+            .includes(term) ||
+          event.clientId
+            .toLowerCase()
+            .includes(term) ||
           event.ipHash
             .toLowerCase()
             .includes(term)
@@ -807,6 +1118,8 @@ const visibleEvents =
       )
   )
 
+// Only real items: page-view origins live in their own field now, and
+// counting them here was inflating the figure.
 const uniqueItemCount =
   computed(
     () =>
@@ -816,6 +1129,7 @@ const uniqueItemCount =
           .map(
             event => event.item
           )
+          .filter(Boolean)
       ).size
   )
 
@@ -1274,6 +1588,220 @@ function visitorMeta(
 
 /*
 |--------------------------------------------------------------------------
+| Traffic sources
+|--------------------------------------------------------------------------
+|
+| Two numbers, because they answer different questions. VISITS counts one
+| arrival per session, attributed to the first page view in it - the unit
+| a restaurant actually cares about. VIEWS counts every page view, which
+| includes the ones from visitors with no IP hash and so can't be
+| sessionised at all.
+|
+*/
+
+/*
+ * Scans are the other way in, and they are already one event per entry,
+ * so they are counted directly rather than inferred from anything.
+ */
+const SCAN_BUCKETS = [
+  {
+    id: 'qr',
+    label: 'QR scan',
+    icon: 'pi pi-qrcode',
+    match: name =>
+      name.startsWith('qr'),
+  },
+  {
+    id: 'code',
+    label: 'Code link',
+    icon: 'pi pi-link',
+    match: name =>
+      name.startsWith('code'),
+  },
+]
+
+// Views that know where they came from: the first view of a direct
+// visit. Every other view is a later step or a post-scan landing.
+const attributedViews =
+  computed(() =>
+    scopedEvents
+      .value
+      .filter(
+        event => event.source
+      )
+  )
+
+/*
+ * Nothing to attribute if the field isn't being written yet, and saying
+ * so beats a breakdown that is silently 100% one bucket.
+ */
+const originsPopulated =
+  computed(() =>
+    attributedViews
+      .value
+      .length > 0
+  )
+
+const sourceGroups =
+  computed(() => {
+    const groups =
+      new Map()
+
+    const bucket =
+      source => {
+        const existing =
+          groups.get(source.id)
+
+        if (existing) {
+          return existing
+        }
+
+        const created = {
+          id: source.id,
+          label: source.label,
+          icon: source.icon,
+          host: source.host || '',
+          visits: 0,
+          origins: new Map(),
+        }
+
+        groups.set(source.id, created)
+
+        return created
+      }
+
+    /*
+     * One visit per attributed view. The server writes the origin only
+     * on the first view of a visit, so this needs no sessionising of
+     * its own - counting the rows IS counting the visits.
+     */
+    for (
+      const event
+      of attributedViews.value
+    ) {
+      const group =
+        bucket(event.source)
+
+      group.visits += 1
+
+      group.origins.set(
+        event.origin,
+        (group.origins.get(event.origin) || 0) + 1
+      )
+    }
+
+    for (
+      const event
+      of scopedEvents.value
+    ) {
+      const scan =
+        SCAN_BUCKETS.find(
+          entry =>
+            entry.match(event.name)
+        )
+
+      if (scan) {
+        bucket(scan).visits += 1
+      }
+    }
+
+    return Array.from(
+      groups.values()
+    ).map(
+      group => ({
+        ...group,
+
+        // The actual origins behind the bucket, commonest first.
+        topOrigins:
+          Array.from(
+            group.origins.entries()
+          )
+            .sort(
+              (a, b) => b[1] - a[1]
+            )
+            .slice(0, 5)
+            .map(
+              ([origin, count]) => ({
+                origin,
+                count,
+              })
+            ),
+      })
+    )
+  })
+
+const sortedSources =
+  computed(() =>
+    [...sourceGroups.value].sort(
+      (a, b) =>
+        b.visits - a.visits ||
+        a.label.localeCompare(b.label)
+    )
+  )
+
+const sourceTotals =
+  computed(() =>
+    sourceGroups
+      .value
+      .reduce(
+        (total, group) =>
+          total + group.visits,
+        0
+      )
+  )
+
+function sourceShare(
+  group
+) {
+  if (!sourceTotals.value) {
+    return 0
+  }
+
+  return Math.round(
+    (group.visits / sourceTotals.value) * 100
+  )
+}
+
+/*
+ * Jumps from a source to the events behind it. A scan bucket searches
+ * its event name; an origin bucket searches its host, which search
+ * matches because the origin travels on the row.
+ */
+function inspectSource(
+  group
+) {
+  viewMode.value = 'events'
+
+  const scan =
+    SCAN_BUCKETS.find(
+      entry => entry.id === group.id
+    )
+
+  if (scan) {
+    quickFilter.value = group.id
+    search.value = ''
+    return
+  }
+
+  quickFilter.value = 'views'
+
+  search.value =
+    group.host ||
+    (group.id === 'direct' ? 'direct' : '')
+}
+
+const visibleSources =
+  computed(() =>
+    sortedSources
+      .value
+      .slice(
+        0,
+        visibleCount.value
+      )
+  )
+
+/*
+|--------------------------------------------------------------------------
 | What's on screen
 |--------------------------------------------------------------------------
 */
@@ -1292,6 +1820,10 @@ const activeRowCount =
 
     if (viewMode.value === 'visitors') {
       return sortedVisitors.value.length
+    }
+
+    if (viewMode.value === 'sources') {
+      return sortedSources.value.length
     }
 
     return sortedEvents.value.length
@@ -1326,6 +1858,24 @@ const headline =
           plural(count, 'event'),
         detail:
           `${sessions} ${plural(sessions, 'session')}`,
+      }
+    }
+
+    if (viewMode.value === 'sources') {
+      const count =
+        sortedSources.value.length
+
+      const visits =
+        sourceTotals.value
+
+      return {
+        count,
+        noun:
+          plural(count, 'source'),
+        detail:
+          visits
+            ? `${visits} ${plural(visits, 'visit')}`
+            : '',
       }
     }
 
@@ -1500,7 +2050,13 @@ function copyRow(
         id: event.id,
         client_id: event.clientId,
         name: event.name,
-        corresponding_item_name: event.item,
+        corresponding_item_name:
+          event.item || event.origin,
+        origin: event.origin || null,
+        source:
+          event.source
+            ? event.source.label
+            : null,
         ip_hash: event.ipHash || null,
         created_at: event.epoch,
         created_at_iso:
@@ -1557,9 +2113,11 @@ const stats =
 
       items:
         new Set(
-          rows.map(
-            event => event.item
-          )
+          rows
+            .map(
+              event => event.item
+            )
+            .filter(Boolean)
         ).size,
 
       clients:
@@ -1878,6 +2436,10 @@ function exportCsv() {
     'ip_hash',
     'name',
     'corresponding_item_name',
+    // Split out of the column above, so a spreadsheet can pivot on them
+    // separately instead of unpicking one overloaded field.
+    'origin',
+    'source',
     'created_at',
   ].join(',')
 
@@ -1891,6 +2453,10 @@ function exportCsv() {
           event.ipHash,
           event.name,
           event.item,
+          event.origin,
+          event.source
+            ? event.source.label
+            : '',
           event.createdAt
             ? event.createdAt.toISOString()
             : '',
@@ -2543,6 +3109,87 @@ function exportCsv() {
       />
     </div>
 
+    <!-- Where the page views came from -->
+    <template v-else-if="viewMode === 'sources'">
+      <p
+        v-if="!originsPopulated"
+        class="events-hint"
+      >
+        No view in this range carries an origin. Either every visit came
+        through a QR or code link, or this menu is on a build from before
+        origins were recorded.
+      </p>
+
+      <p
+        v-else
+        class="events-hint"
+      >
+        One row per arrival. Direct visits are counted from the first
+        view, which is the only one carrying an origin; QR and code
+        entries come from their own scan events.
+      </p>
+
+      <ol class="source-list">
+        <li
+          v-for="group in visibleSources"
+          :key="group.id"
+          class="source-row"
+        >
+          <button
+            type="button"
+            class="source-head"
+            :aria-label="`Show page views from ${group.label}`"
+            @click="inspectSource(group)"
+          >
+            <i
+              :class="group.icon"
+              class="source-icon"
+              aria-hidden="true"
+            />
+
+            <span class="source-name">
+              {{ group.label }}
+            </span>
+
+            <span class="source-figures">
+              <strong>{{ group.visits }}</strong>
+              {{ plural(group.visits, 'visit') }}
+            </span>
+
+            <span class="source-share">
+              {{ sourceShare(group) }}%
+            </span>
+          </button>
+
+          <div
+            class="source-bar"
+            role="presentation"
+          >
+            <span
+              :style="{
+                width: `${sourceShare(group)}%`,
+              }"
+            />
+          </div>
+
+          <!-- The actual URLs behind the bucket -->
+          <ul
+            v-if="group.topOrigins.length"
+            class="source-origins"
+          >
+            <li
+              v-for="entry in group.topOrigins"
+              :key="entry.origin"
+              :title="entry.origin"
+            >
+              <span class="is-mono">{{ entry.origin }}</span>
+              <span>{{ entry.count }}</span>
+            </li>
+          </ul>
+        </li>
+      </ol>
+    </template>
+
     <!-- Visitors, one card per ip_hash -->
     <template v-else-if="viewMode === 'visitors'">
       <p
@@ -2692,6 +3339,30 @@ function exportCsv() {
             </span>
 
             <span
+              v-if="event.path"
+              class="event-item is-origin"
+              :title="
+                event.origin
+                  ? `${event.path} — from ${event.origin}`
+                  : event.path
+              "
+            >
+              {{ event.path }}
+
+              <template v-if="event.source">
+                <i
+                  :class="event.source.icon"
+                  aria-hidden="true"
+                />
+
+                <small>
+                  {{ event.source.host || event.source.label }}
+                </small>
+              </template>
+            </span>
+
+            <span
+              v-else
               class="event-item"
               :title="event.item"
             >
@@ -2744,6 +3415,28 @@ function exportCsv() {
               <dt>Item</dt>
               <dd>{{ event.item || '—' }}</dd>
             </div>
+
+            <div
+              v-if="event.path"
+              class="detail-pair"
+            >
+              <dt>Path</dt>
+              <dd class="is-mono">{{ event.path }}</dd>
+            </div>
+
+            <template v-if="event.source">
+              <div class="detail-pair">
+                <dt>Came from</dt>
+                <dd class="is-mono">
+                  {{ event.origin }}
+                </dd>
+              </div>
+
+              <div class="detail-pair">
+                <dt>Source</dt>
+                <dd>{{ event.source.label }}</dd>
+              </div>
+            </template>
 
             <div class="detail-pair">
               <dt>Client ID</dt>
@@ -3436,6 +4129,140 @@ function exportCsv() {
 | visitor is recognisable in both places.
 |
 */
+
+/*
+|--------------------------------------------------------------------------
+| Sources
+|--------------------------------------------------------------------------
+*/
+
+.source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source-row {
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--p-content-border-color, rgba(0, 0, 0, 0.12));
+  border-radius: 10px;
+}
+
+.source-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-head:focus-visible {
+  outline: 2px solid var(--p-primary-color, #1f5c9e);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.source-icon {
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.source-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.source-figures {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.source-figures small {
+  opacity: 0.6;
+}
+
+.source-share {
+  flex: 0 0 auto;
+  min-width: 2.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* The bar is the comparison; the percentage is the exact value */
+.source-bar {
+  height: 4px;
+  margin-top: 0.5rem;
+  overflow: hidden;
+  background: var(--p-content-hover-background, rgba(0, 0, 0, 0.06));
+  border-radius: 999px;
+}
+
+.source-bar span {
+  display: block;
+  height: 100%;
+  background: var(--p-primary-color, #1f5c9e);
+  border-radius: inherit;
+}
+
+.source-origins {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.source-origins li {
+  display: flex;
+  gap: 0.5rem;
+  padding: 1px 0;
+}
+
+.source-origins li > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-origins li > span:last-child {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A referrer reads better monospaced, like the hash does */
+.event-item.is-origin {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.event-item.is-origin i {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  opacity: 0.6;
+}
 
 .visitor-list {
   display: flex;
