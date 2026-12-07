@@ -1256,20 +1256,38 @@ function collapsePath(
     const previous =
       runs[runs.length - 1]
 
+    /*
+     * Keyed on the path as well as the name, or two views of DIFFERENT
+     * pages would fold into one "view ×2" and hide the very thing the
+     * trail is for.
+     */
     if (
       previous &&
-      previous.name === event.name
+      previous.name === event.name &&
+      previous.path === (event.path || '')
     ) {
       previous.count += 1
     } else {
       runs.push({
         name: event.name,
+        path: event.path || '',
         count: 1,
       })
     }
   }
 
   return runs
+}
+
+/*
+ * The chip says the page where there is one, falling back to the event
+ * name. A trail reads better as "/sakura › /sakura/reviews" than as
+ * "view › view".
+ */
+function stepLabel(
+  run
+) {
+  return run.path || run.name
 }
 
 function summariseTrail(
@@ -3069,9 +3087,30 @@ function exportCsv() {
 
               <span
                 class="event-item"
-                :title="step.event.item"
+                :class="{
+                  'is-origin': step.event.path,
+                }"
+                :title="
+                  step.event.origin
+                    ? `${step.event.path} — from ${step.event.origin}`
+                    : step.event.path || step.event.item
+                "
               >
-                {{ step.event.item || '—' }}
+                {{ step.event.path || step.event.item || '—' }}
+
+                <template v-if="step.event.source">
+                  <i
+                    :class="step.event.source.icon"
+                    aria-hidden="true"
+                  />
+
+                  <small>
+                    {{
+                      step.event.source.host ||
+                      step.event.source.label
+                    }}
+                  </small>
+                </template>
               </span>
 
               <span class="trail-meta">
@@ -3270,9 +3309,17 @@ function exportCsv() {
 
                 <span
                   class="event-badge"
+                  :class="{
+                    'is-page': run.path,
+                  }"
                   :style="badgeStyle(run.name)"
+                  :title="
+                    run.path
+                      ? `${run.name} ${run.path}`
+                      : run.name
+                  "
                 >
-                  {{ run.name }}<template v-if="run.count > 1">
+                  {{ stepLabel(run) }}<template v-if="run.count > 1">
                     ×{{ run.count }}</template>
                 </span>
               </template>
@@ -4266,7 +4313,17 @@ function exportCsv() {
   font-variant-numeric: tabular-nums;
 }
 
-/* A referrer reads better monospaced, like the hash does */
+/*
+ * A page chip is wider than an event name and must be allowed to
+ * truncate, or a long path pushes the rest of the trail off the card.
+ */
+.event-badge.is-page {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .event-item.is-origin {
   display: flex;
   align-items: center;
