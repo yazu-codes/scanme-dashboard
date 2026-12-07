@@ -1878,11 +1878,33 @@ const SCAN_BUCKETS = [
   },
 ]
 
+/*
+ * Sources deliberately ignores the event-name filters - narrowing to
+ * "Item clicks" would empty a panel that is only ever about arrivals -
+ * but it must honour the venue, or picking a venue would leave the
+ * breakdown describing the whole account.
+ */
+const venueScopedEvents =
+  computed(() => {
+    if (!selectedVenues.value.size) {
+      return scopedEvents.value
+    }
+
+    return scopedEvents
+      .value
+      .filter(
+        event =>
+          selectedVenues
+            .value
+            .has(venueOf(event))
+      )
+  })
+
 // Views that know where they came from: the first view of a direct
 // visit. Every other view is a later step or a post-scan landing.
 const attributedViews =
   computed(() =>
-    scopedEvents
+    venueScopedEvents
       .value
       .filter(
         event => event.source
@@ -1950,7 +1972,7 @@ const sourceGroups =
 
     for (
       const event
-      of scopedEvents.value
+      of venueScopedEvents.value
     ) {
       const scan =
         SCAN_BUCKETS.find(
