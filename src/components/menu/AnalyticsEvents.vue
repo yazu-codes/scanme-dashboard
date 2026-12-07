@@ -447,6 +447,47 @@ function classifyOrigin(
 }
 
 /*
+|--------------------------------------------------------------------------
+| Venues
+|--------------------------------------------------------------------------
+|
+| The venue is the first path segment: /vision-cafe/reviews belongs to
+| vision-cafe. A qr_scan carries the slug on its own, with no leading
+| slash, so both shapes feed the same function.
+|
+*/
+
+function venueFromPath(
+  value
+) {
+  return String(value || '')
+    .split('/')
+    .filter(Boolean)[0]
+    ?.toLowerCase() ?? ''
+}
+
+/*
+ * Only the events that name a venue themselves. Item clicks and code
+ * scans don't, which is what the carry-forward below is for.
+ */
+function ownVenue(
+  event
+) {
+  if (event.path) {
+    return venueFromPath(event.path)
+  }
+
+  if (
+    event.name.startsWith('qr') &&
+    event.item
+  ) {
+    return venueFromPath(event.item)
+  }
+
+  return ''
+}
+
+/*
  * Matched by prefix rather than exact name, so related
  * events added later - code_scan_review,
  * code_scan_failed, a future qr_scan_download - fall
@@ -536,6 +577,17 @@ const quickFilter =
   ref('all')
 
 const hiddenNames =
+  ref(
+    new Set()
+  )
+
+/*
+ * Venues are tracked as the set that is SHOWN, unlike event names,
+ * because "only this venue" is the thing you actually want to say.
+ * Empty means no venue filter, so a venue appearing later is included
+ * by default either way.
+ */
+const selectedVenues =
   ref(
     new Set()
   )
@@ -940,6 +992,7 @@ watch(
     search,
     sortBy,
     hiddenNames,
+    selectedVenues,
     quickFilter,
     events,
     viewMode,
@@ -1008,6 +1061,167 @@ const quickFiltered =
   })
 
 /*
+|--------------------------------------------------------------------------
+| Which venue each event belongs to
+|--------------------------------------------------------------------------
+|
+| Only views and QR scans name a venue. An item click doesn't, but it
+| plainly belongs to whatever the visitor was looking at, so each trail
+| carries the last named venue forward over the events that follow it.
+| Without that, filtering to a venue would drop its item clicks.
+|
+*/
+
+const venueByEvent =
+  computed(() => {
+    const map =
+      new Map()
+
+    for (
+      const trail
+      of eventsByHash.value.values()
+    ) {
+      let current = ''
+
+      for (const event of trail) {
+        const own =
+          ownVenue(event)
+
+        if (own) {
+          current = own
+        }
+
+        map.set(
+          event.id,
+          own || current
+        )
+      }
+
+      /*
+       * A scan is the doorway to the venue that comes AFTER it, not a
+       * continuation of the one before. Without this pass, a code_scan
+       * taken while browsing one venue is filed under that venue
+       * instead of the one it opened.
+       */
+      let following = ''
+
+      for (
+        let i = trail.length - 1;
+        i >= 0;
+        i -= 1
+      ) {
+        const event = trail[i]
+
+        const own =
+          ownVenue(event)
+
+        if (
+          !own &&
+          following &&
+          /^(code|qr)/.test(event.name)
+        ) {
+          map.set(
+            event.id,
+            following
+          )
+        }
+
+        if (own) {
+          following = own
+        }
+      }
+    }
+
+    // No hash means no trail to inherit from, so these stand alone.
+    for (
+      const event
+      of scopedEvents.value
+    ) {
+      if (!map.has(event.id)) {
+        map.set(
+          event.id,
+          ownVenue(event)
+        )
+      }
+    }
+
+    return map
+  })
+
+function venueOf(
+  event
+) {
+  return venueByEvent
+    .value
+    .get(event.id) || ''
+}
+
+const venueSummary =
+  computed(() => {
+    const counts =
+      new Map()
+
+    for (
+      const event
+      of scopedEvents.value
+    ) {
+      const venue =
+        venueByEvent
+          .value
+          .get(event.id)
+
+      if (!venue) {
+        continue
+      }
+
+      counts.set(
+        venue,
+        (counts.get(venue) || 0) + 1
+      )
+    }
+
+    return Array.from(
+      counts.entries()
+    )
+      .map(
+        ([venue, count]) => ({
+          venue,
+          count,
+        })
+      )
+      .sort(
+        (a, b) =>
+          b.count - a.count ||
+          a.venue.localeCompare(b.venue)
+      )
+  })
+
+function isVenueSelected(
+  venue
+) {
+  return selectedVenues
+    .value
+    .has(venue)
+}
+
+function toggleVenue(
+  venue
+) {
+  const next =
+    new Set(
+      selectedVenues.value
+    )
+
+  if (next.has(venue)) {
+    next.delete(venue)
+  } else {
+    next.add(venue)
+  }
+
+  selectedVenues.value = next
+}
+
+/*
  * One chip per event name, so `view`, `qr_scan`,
  * `code_scan` and anything added later each get a count
  * without this component knowing their names.
@@ -1061,6 +1275,15 @@ const filteredEvents =
           hiddenNames
             .value
             .has(event.name)
+        ) {
+          return false
+        }
+
+        if (
+          selectedVenues.value.size &&
+          !selectedVenues
+            .value
+            .has(venueOf(event))
         ) {
           return false
         }
@@ -1153,7 +1376,8 @@ const activeFilterCount =
   computed(() =>
     hiddenNames.value.size +
     (search.value.trim() ? 1 : 0) +
-    (quickFilter.value !== 'all' ? 1 : 0)
+    (quickFilter.value !== 'all' ? 1 : 0) +
+    (selectedVenues.value.size ? 1 : 0)
   )
 
 const isFiltering =
@@ -2245,6 +2469,9 @@ function clearFilters() {
   hiddenNames.value =
     new Set()
 
+  selectedVenues.value =
+    new Set()
+
   quickFilter.value = 'all'
 
   search.value = ''
@@ -2844,6 +3071,55 @@ function exportCsv() {
         Filters choose which visitors are listed. Each
         trail still shows everything that visitor did.
       </p>
+
+      <!--
+        Venue chips work the other way round to the event names below:
+        tapping one narrows to that venue, and none selected means all
+        of them.
+      -->
+      <div
+        v-if="venueSummary.length > 1"
+        class="filter-group"
+      >
+        <div class="filter-group-head">
+          <span>Venue</span>
+
+          <button
+            v-if="selectedVenues.size"
+            type="button"
+            class="filter-group-clear"
+            @click="selectedVenues = new Set()"
+          >All venues</button>
+        </div>
+
+        <div class="chip-row">
+          <button
+            v-for="entry in venueSummary"
+            :key="entry.venue"
+            type="button"
+            class="chip is-venue"
+            :class="{
+              'is-muted':
+                selectedVenues.size &&
+                !isVenueSelected(entry.venue),
+            }"
+            :aria-pressed="
+              isVenueSelected(entry.venue)
+            "
+            @click="
+              toggleVenue(entry.venue)
+            "
+          >
+            <span class="chip-name">
+              {{ entry.venue }}
+            </span>
+
+            <span class="chip-count">
+              {{ entry.count }}
+            </span>
+          </button>
+        </div>
+      </div>
 
       <!--
         Chips double as filters: tapping one hides that
@@ -4192,6 +4468,46 @@ function exportCsv() {
 | visitor is recognisable in both places.
 |
 */
+
+/*
+|--------------------------------------------------------------------------
+| Venue filter
+|--------------------------------------------------------------------------
+*/
+
+.filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.filter-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  opacity: 0.7;
+}
+
+.filter-group-clear {
+  padding: 0;
+  font: inherit;
+  color: var(--p-primary-color, #1f5c9e);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.filter-group-clear:focus-visible {
+  outline: 2px solid var(--p-primary-color, #1f5c9e);
+  outline-offset: 2px;
+}
+
+/* No hue of its own: a venue isn't an event type */
+.chip.is-venue {
+  --badge-hue: 215;
+}
 
 /*
 |--------------------------------------------------------------------------
