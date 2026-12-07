@@ -383,7 +383,7 @@ function classifyOrigin(
     }
   }
 
-  const { host, full } =
+  const { host, full, scheme } =
     parseOrigin(raw)
 
   if (
@@ -416,6 +416,22 @@ function classifyOrigin(
       id: rule.id,
       label: rule.label,
       icon: rule.icon,
+      host,
+    }
+  }
+
+  /*
+   * An app id that none of the rules recognise. Kept as its own bucket
+   * rather than falling through: `bg.some.localapp` is not a website,
+   * and listing it among hosts reads as though it were one. Known apps
+   * never reach here - their id carries the brand, so com.instagram.*
+   * has already been filed under Social.
+   */
+  if (scheme === 'android-app') {
+    return {
+      id: `app:${host}`,
+      label: `App · ${host}`,
+      icon: 'pi pi-mobile',
       host,
     }
   }
