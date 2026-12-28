@@ -1079,6 +1079,7 @@ onMounted(
     <OrdersDialog
       v-if="ordering"
       v-model:visible="showOrders"
+      :is-admin="isAdmin"
       :menus="dashboard.menus.value"
       :token="dashboard.authToken.value"
       :pending="pendingOrders"
@@ -1087,6 +1088,7 @@ onMounted(
     <RevenueDialog
       v-if="ordering && isAdmin"
       v-model:visible="showRevenue"
+      :menus="dashboard.menus.value"
       :token="dashboard.authToken.value"
     />
 

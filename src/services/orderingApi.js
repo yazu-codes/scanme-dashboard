@@ -93,3 +93,26 @@ export function getRevenue(token, { from, to } = {}) {
 
   return request(token, `/revenue?${query}`)
 }
+
+/* Admins only, like everything below. Without menuId: all menus. */
+export function getStatistics(token, { from, to, menuId } = {}) {
+  const query = new URLSearchParams()
+  if (from) query.set('from', from)
+  if (to) query.set('to', to)
+  if (menuId) query.set('menu_id', menuId)
+
+  return request(token, `/stats?${query}`)
+}
+
+/* month: "2026-12" */
+export function getFees(token, month) {
+  return request(token, `/fees?${new URLSearchParams({ month })}`)
+}
+
+/* menuId 0 is the default for all menus; percent null goes back to it */
+export function setFeeRate(token, { menuId, percent, from }) {
+  return request(token, '/fees/rates', {
+    method: 'POST',
+    body: JSON.stringify({ menu_id: menuId, percent, from }),
+  })
+}

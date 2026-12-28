@@ -7,6 +7,7 @@ import Dropdown from 'primevue/dropdown'
 import Message from 'primevue/message'
 
 import OrderCard from './OrderCard.vue'
+import OrderStatistics from './OrderStatistics.vue'
 import {
   decideOrder,
   listOrders,
@@ -20,6 +21,7 @@ const ACTIVE_REFRESH_MS = 10_000
 
 const props = defineProps({
   visible: Boolean,
+  isAdmin: Boolean,
   menus: { type: Array, default: () => [] },
   token: { type: String, default: null },
   /* What usePendingOrders returns. */
@@ -206,7 +208,7 @@ watch([tab, menuId], () => {
     :visible="visible"
     header="Orders"
     modal
-    class="menu-dialog wide orders-dialog"
+    :class="['menu-dialog orders-dialog', tab === 'statistics' ? 'huge' : 'wide']"
     @update:visible="emit('update:visible', $event)"
   >
     <div class="orders-toolbar">
@@ -232,6 +234,14 @@ watch([tab, menuId], () => {
           :aria-pressed="tab === 'all'"
           @click="tab = 'all'"
         />
+        <Button
+          v-if="isAdmin"
+          label="Statistics"
+          size="small"
+          :outlined="tab !== 'statistics'"
+          :aria-pressed="tab === 'statistics'"
+          @click="tab = 'statistics'"
+        />
       </div>
 
       <Dropdown
@@ -255,32 +265,40 @@ watch([tab, menuId], () => {
       />
     </div>
 
-    <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
-
-    <div class="orders-list">
-      <OrderCard
-        v-for="order in shown"
-        :key="order.id"
-        :order="order"
-        :show-menu="menus.length > 1"
-        :busy="busyId === order.id"
-        @decide="decide"
-        @progress="progress"
-      />
-    </div>
-
-    <div v-if="loading" class="empty-panel">Loading...</div>
-    <div v-else-if="!shown.length && !error" class="empty-panel">
-      {{ emptyText }}
-    </div>
-
-    <Button
-      v-if="tab === 'all' && hasMore && !loading"
-      label="Show older orders"
-      text
-      class="w-full"
-      @click="loadHistory({ more: true })"
+    <OrderStatistics
+      v-if="tab === 'statistics' && isAdmin"
+      :token="token"
+      :menu-id="menuId"
     />
+
+    <template v-else>
+      <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
+
+      <div class="orders-list">
+        <OrderCard
+          v-for="order in shown"
+          :key="order.id"
+          :order="order"
+          :show-menu="menus.length > 1"
+          :busy="busyId === order.id"
+          @decide="decide"
+          @progress="progress"
+        />
+      </div>
+
+      <div v-if="loading" class="empty-panel">Loading...</div>
+      <div v-else-if="!shown.length && !error" class="empty-panel">
+        {{ emptyText }}
+      </div>
+
+      <Button
+        v-if="tab === 'all' && hasMore && !loading"
+        label="Show older orders"
+        text
+        class="w-full"
+        @click="loadHistory({ more: true })"
+      />
+    </template>
   </Dialog>
 </template>
 
