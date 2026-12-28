@@ -1,0 +1,97 @@
+<script setup>
+import { ref, watch } from 'vue'
+
+import { ORDER_TYPES, parseOrderTypes } from '@/utils/orderUtils'
+
+const props = defineProps({
+  orderTypes: { type: String, default: '' },
+  /* async (types) => void, throws when it can't be saved */
+  save: { type: Function, required: true },
+})
+
+const selected = ref([])
+const saving = ref(false)
+const error = ref(null)
+
+watch(
+  () => props.orderTypes,
+  value => {
+    selected.value = parseOrderTypes(value)
+  },
+  { immediate: true }
+)
+
+const toggle = (type, on) =>
+  change(
+    on
+      ? [...selected.value, type]
+      : selected.value.filter(value => value !== type)
+  )
+
+async function change(types) {
+  selected.value = types
+  saving.value = true
+  error.value = null
+
+  try {
+    await props.save(types)
+  } catch (err) {
+    selected.value = parseOrderTypes(props.orderTypes)
+    error.value = err.message
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="ordering-form">
+    <p>
+      Guests can order in these ways. Changes apply immediately. With nothing
+      selected, the menu has no order button.
+    </p>
+
+    <label v-for="type in ORDER_TYPES" :key="type.value">
+      <input
+        type="checkbox"
+        :checked="selected.includes(type.value)"
+        :disabled="saving"
+        @change="toggle(type.value, $event.target.checked)"
+      >
+      {{ type.label }}
+    </label>
+
+    <p v-if="error" class="ordering-error" role="alert">{{ error }}</p>
+  </div>
+</template>
+
+<style scoped>
+.ordering-form {
+  padding: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.ordering-form p {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #6b7280;
+}
+
+.ordering-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ordering-form input {
+  width: 18px;
+  height: 18px;
+}
+
+.ordering-form .ordering-error {
+  color: #b91c1c;
+}
+</style>

@@ -37,13 +37,6 @@ export function createMenuApi({
         `Bearer ${token}`
     }
 
-    let url = `${normalizeBase(baseUrl)}/api${path}`
-
-    console.log(url)
-    console.log(options)
-    console.log(headers)
-
-
     const response = await fetch(
       `${normalizeBase(baseUrl)}/api${path}`,
       {
@@ -68,9 +61,6 @@ export function createMenuApi({
      * isn't allowed to perform this operation.
      */
     if (response.status === 403) {
-      const body =
-          await response.json()
-      console.log(body.error)
       throw new Error(
         'You are not authorized to perform this action.'
       )
@@ -176,6 +166,19 @@ export function createMenuApi({
         `/enable-menu/${encodeURIComponent(id)}`,
         {
           method: 'POST',
+        }
+      ),
+
+    /* types: any of 'table', 'room', 'delivery'; empty turns ordering off */
+    setOrderTypes: (id, types) =>
+      request(
+        `/order-types/${encodeURIComponent(id)}`,
+        {
+          method: 'PUT',
+
+          body: JSON.stringify({
+            order_types: types,
+          }),
         }
       ),
 

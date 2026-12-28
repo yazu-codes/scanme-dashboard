@@ -1,0 +1,86 @@
+/*
+ * Client for the scanme-ordering service.
+ *
+ * There is deliberately no default address: until VITE_ORDERING_API_BASE is
+ * set, everything about ordering stays hidden and no token is sent anywhere.
+ */
+export const ORDERING_API_BASE =
+  String(import.meta.env.VITE_ORDERING_API_BASE || '')
+    .trim()
+    .replace(/\/+$/, '')
+
+export const isOrderingConfigured = Boolean(ORDERING_API_BASE)
+
+export class OrderingError extends Error {
+  constructor(message, status, code) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+async function request(token, path, options = {}) {
+  let response
+
+  try {
+    response = await fetch(`${ORDERING_API_BASE}/api${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    })
+  } catch {
+    throw new OrderingError('Could not reach the ordering service.', 0)
+  }
+
+  let body = null
+  try {
+    body = await response.json()
+  } catch {
+    // Not JSON, for example an error page from a proxy.
+  }
+
+  if (response.status === 401) {
+    throw new OrderingError(
+      'Your session has expired. Log out and in again to see orders.',
+      401
+    )
+  }
+
+  if (!response.ok || !body) {
+    throw new OrderingError(
+      body?.error || `Request failed (${response.status})`,
+      response.status,
+      body?.code
+    )
+  }
+
+  return body
+}
+
+export function listOrders(token, { menuId, status, beforeId, limit } = {}) {
+  const query = new URLSearchParams()
+  if (menuId) query.set('menu_id', menuId)
+  if (status) query.set('status', status)
+  if (beforeId) query.set('before_id', beforeId)
+  if (limit) query.set('limit', limit)
+
+  return request(token, `/orders?${query}`)
+}
+
+/* decision: 'confirm' or 'reject' */
+export function decideOrder(token, id, decision, note) {
+  return request(token, `/orders/${encodeURIComponent(id)}/${decision}`, {
+    method: 'POST',
+    body: JSON.stringify({ note }),
+  })
+}
+
+export function getRevenue(token, { from, to } = {}) {
+  const query = new URLSearchParams()
+  if (from) query.set('from', from)
+  if (to) query.set('to', to)
+
+  return request(token, `/revenue?${query}`)
+}

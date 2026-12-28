@@ -20,6 +20,27 @@ import {
   useMenuDashboard,
 } from '@/composables/useMenuDashboard'
 
+import {
+  usePendingOrders,
+} from '@/composables/usePendingOrders'
+
+import {
+  isOrderingConfigured,
+} from '@/services/orderingApi'
+
+import {
+  parseOrderTypes,
+} from '@/utils/orderUtils'
+
+import OrdersDialog
+  from '@/components/menu/OrdersDialog.vue'
+
+import RevenueDialog
+  from '@/components/menu/RevenueDialog.vue'
+
+import MenuOrderingForm
+  from '@/components/menu/MenuOrderingForm.vue'
+
 import MenuSidebar
   from '@/components/menu/MenuSidebar.vue'
 
@@ -145,6 +166,47 @@ const isAdmin = computed(
 
 /*
 |--------------------------------------------------------------------------
+| Orders
+|--------------------------------------------------------------------------
+|
+| Admins always have the section. Owners only see it once
+| one of their menus accepts orders.
+|
+*/
+
+const showOrders =
+  ref(false)
+
+const showRevenue =
+  ref(false)
+
+const ordering = computed(
+  () =>
+    isOrderingConfigured &&
+    dashboard.loggedIn.value &&
+    (
+      isAdmin.value ||
+      dashboard.menus.value.some(
+        menu => menu.order_types
+      )
+    )
+)
+
+const pendingOrders =
+  usePendingOrders({
+    token: dashboard.authToken,
+    enabled: ordering,
+  })
+
+const orderingSummary = computed(
+  () =>
+    parseOrderTypes(
+      dashboard.draftMenu.value?.order_types
+    ).join(', ') || 'off'
+)
+
+/*
+|--------------------------------------------------------------------------
 | Review links
 |--------------------------------------------------------------------------
 |
@@ -258,6 +320,7 @@ const sectionKeys = [
   'appearance',
   'category-order',
   'menu-items',
+  'ordering',
   'review-links',
 ]
 
@@ -590,9 +653,13 @@ onMounted(
       :logged-in="dashboard.loggedIn.value"
       :current-user="dashboard.currentUser.value"
       :is-admin="isAdmin"
+      :ordering="ordering"
+      :pending-orders="pendingOrders.count.value"
       :api-base="dashboard.apiBase.value"
       :token="dashboard.authToken.value"
 
+      @open-orders="showOrders = true"
+      @open-revenue="showRevenue = true"
       @select="dashboard.selectMenu"
       @new-menu="showNewMenu = true"
       @toggle-yumm="handleYumm"
@@ -615,6 +682,21 @@ onMounted(
         with it instead of scrolling away.
       -->
       <template #topbar-actions>
+        <Button
+          v-if="ordering"
+          icon="pi pi-shopping-bag"
+          text
+          rounded
+          :badge="
+            pendingOrders.count.value
+              ? String(pendingOrders.count.value)
+              : undefined
+          "
+          badge-class="p-badge-danger"
+          :aria-label="`Orders, ${pendingOrders.count.value} waiting`"
+          @click="showOrders = true"
+        />
+
         <template
           v-if="
             dashboard
@@ -909,6 +991,29 @@ onMounted(
             />
           </CollapsibleCard>
 
+          <!-- Ordering -->
+          <CollapsibleCard
+            v-if="isAdmin && ordering"
+            :key="`ordering-${sectionsVersion}`"
+            title="Ordering"
+            :subtitle="orderingSummary"
+            storage-key="ordering"
+            :default-open="false"
+            flush
+          >
+            <MenuOrderingForm
+              :key="dashboard.draftMenu.value.id"
+              :order-types="dashboard.draftMenu.value.order_types"
+              :save="
+                types =>
+                  dashboard.setOrderTypes(
+                    dashboard.draftMenu.value.id,
+                    types
+                  )
+              "
+            />
+          </CollapsibleCard>
+
           <!-- Review links -->
           <CollapsibleCard
             v-if="isAdmin"
@@ -969,6 +1074,21 @@ onMounted(
         </div>
       </template>
     </main>
+
+    <!-- Orders -->
+    <OrdersDialog
+      v-if="ordering"
+      v-model:visible="showOrders"
+      :menus="dashboard.menus.value"
+      :token="dashboard.authToken.value"
+      :pending="pendingOrders"
+    />
+
+    <RevenueDialog
+      v-if="ordering && isAdmin"
+      v-model:visible="showRevenue"
+      :token="dashboard.authToken.value"
+    />
 
     <!-- Create menu -->
     <NewMenuDialog

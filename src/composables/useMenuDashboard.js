@@ -689,6 +689,31 @@ export function useMenuDashboard() {
 
   /*
   |--------------------------------------------------------------------------
+  | Ordering
+  |--------------------------------------------------------------------------
+  |
+  | Saved on its own, not with the rest of the menu, so it also works while
+  | the draft has unsaved changes and leaves them alone.
+  |
+  */
+
+  async function setOrderTypes(menuId, types) {
+    const { order_types } =
+      await api.value.setOrderTypes(menuId, types)
+
+    for (const menu of [
+      ...menus.value,
+      currentMenu.value,
+      draftMenu.value,
+    ]) {
+      if (menu && String(menu.id) === String(menuId)) {
+        menu.order_types = order_types
+      }
+    }
+  }
+
+  /*
+  |--------------------------------------------------------------------------
   | Change API base
   |--------------------------------------------------------------------------
   */
@@ -799,5 +824,6 @@ export function useMenuDashboard() {
 
     toggleSuspended,
     toggleYumm,
+    setOrderTypes,
   }
 }

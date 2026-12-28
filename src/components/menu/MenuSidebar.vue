@@ -22,6 +22,17 @@ const props = defineProps({
     default: () => [],
   },
 
+  /* Shows the Orders button, and Revenue for admins. */
+  ordering: {
+    type: Boolean,
+    default: false,
+  },
+
+  pendingOrders: {
+    type: Number,
+    default: 0,
+  },
+
   currentMenuId: {
     type: [
       Number,
@@ -97,6 +108,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
+  'open-orders',
+  'open-revenue',
   'select',
   'new-menu',
   'toggle-yumm',
@@ -541,6 +554,26 @@ const currentMenuLabel =
 
     <!-- Footer -->
     <div class="sidebar-footer">
+      <Button
+        v-if="ordering"
+        label="Orders"
+        icon="pi pi-shopping-bag"
+        text
+        class="w-full justify-start"
+        :badge="pendingOrders ? String(pendingOrders) : undefined"
+        badge-class="p-badge-danger"
+        @click="emitAndClose('open-orders')"
+      />
+
+      <Button
+        v-if="ordering && isAdmin"
+        label="Revenue"
+        icon="pi pi-wallet"
+        text
+        class="w-full justify-start"
+        @click="emitAndClose('open-revenue')"
+      />
+
       <!-- Management -->
       <template v-if="loggedIn && isAdmin">
         <Button
