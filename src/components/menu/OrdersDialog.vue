@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -7,9 +7,16 @@ import Dropdown from 'primevue/dropdown'
 import Message from 'primevue/message'
 
 import OrderCard from './OrderCard.vue'
-import { decideOrder, listOrders } from '@/services/orderingApi'
+import {
+  decideOrder,
+  listOrders,
+  setOrderStatus,
+} from '@/services/orderingApi'
+import { ACTIVE_STATUSES } from '@/utils/orderUtils'
 
 const PAGE = 30
+const ACTIVE_HOURS = 24
+const ACTIVE_REFRESH_MS = 10_000
 
 const props = defineProps({
   visible: Boolean,
@@ -40,6 +47,48 @@ const menuOptions = computed(() => [
   })),
 ])
 
+/*
+ * Accepted orders that aren't delivered yet, oldest first. Only recent ones:
+ * a place that never marks orders as delivered shouldn't collect them here.
+ */
+const active = ref([])
+const activeLoaded = ref(false)
+const activeError = ref(null)
+let activeRun = 0
+let activeTimer = null
+
+async function loadActive() {
+  clearTimeout(activeTimer)
+  const run = ++activeRun
+  if (!props.visible || tab.value !== 'active') return
+
+  let again = true
+  try {
+    const { orders } = await listOrders(props.token, {
+      menuId: menuId.value,
+      status: ACTIVE_STATUSES.join(','),
+      limit: 200,
+    })
+    if (run !== activeRun) return
+    const since = Date.now() - ACTIVE_HOURS * 3600 * 1000
+    active.value = orders
+      .filter(order => new Date(order.created_at).getTime() > since)
+      .reverse()
+    activeLoaded.value = true
+    activeError.value = null
+  } catch (err) {
+    if (run !== activeRun) return
+    activeError.value = err.message
+    again = err.status !== 401
+  }
+  if (again) activeTimer = setTimeout(loadActive, ACTIVE_REFRESH_MS)
+}
+
+onBeforeUnmount(() => {
+  activeRun += 1
+  clearTimeout(activeTimer)
+})
+
 /* The longest waiting guest comes first. */
 const waiting = computed(() =>
   props.pending.orders.value
@@ -48,22 +97,41 @@ const waiting = computed(() =>
     .reverse()
 )
 
-const shown = computed(() =>
-  tab.value === 'pending' ? waiting.value : history.value
+const shown = computed(
+  () =>
+    ({
+      pending: waiting.value,
+      active: active.value,
+      all: history.value,
+    })[tab.value]
 )
 
 const error = computed(
   () =>
     actionError.value ||
-    (tab.value === 'pending'
-      ? props.pending.error.value
-      : historyError.value)
+    {
+      pending: props.pending.error.value,
+      active: activeError.value,
+      all: historyError.value,
+    }[tab.value]
 )
 
-const loading = computed(() =>
-  tab.value === 'pending'
-    ? !props.pending.loaded.value && !props.pending.error.value
-    : historyLoading.value
+const loading = computed(
+  () =>
+    ({
+      pending: !props.pending.loaded.value && !props.pending.error.value,
+      active: !activeLoaded.value && !activeError.value,
+      all: historyLoading.value,
+    })[tab.value]
+)
+
+const emptyText = computed(
+  () =>
+    ({
+      pending: 'No orders are waiting.',
+      active: `No orders in progress from the last ${ACTIVE_HOURS} hours.`,
+      all: 'No orders yet.',
+    })[tab.value]
 )
 
 async function loadHistory({ more = false } = {}) {
@@ -88,12 +156,18 @@ async function loadHistory({ more = false } = {}) {
   }
 }
 
-async function decide(order, decision, note) {
+const decide = (order, decision, note) =>
+  change(order, () => decideOrder(props.token, order.id, decision, note))
+
+const progress = (order, status) =>
+  change(order, () => setOrderStatus(props.token, order.id, status))
+
+async function change(order, send) {
   busyId.value = order.id
   actionError.value = null
 
   try {
-    const updated = await decideOrder(props.token, order.id, decision, note)
+    const updated = await send()
     const index = history.value.findIndex(item => item.id === order.id)
     if (index !== -1) history.value[index] = updated
   } catch (err) {
@@ -102,14 +176,17 @@ async function decide(order, decision, note) {
     if (tab.value === 'all') loadHistory()
   }
 
-  await props.pending.refresh()
+  await Promise.all([props.pending.refresh(), loadActive()])
   busyId.value = null
 }
 
 watch(
   () => props.visible,
   visible => {
-    if (!visible) return
+    if (!visible) {
+      loadActive() // stops the refreshing
+      return
+    }
     tab.value = 'pending'
     actionError.value = null
     props.pending.refresh()
@@ -118,6 +195,8 @@ watch(
 
 watch([tab, menuId], () => {
   actionError.value = null
+  activeLoaded.value = false
+  loadActive()
   if (tab.value === 'all') loadHistory()
 })
 </script>
@@ -138,6 +217,13 @@ watch([tab, menuId], () => {
           :outlined="tab !== 'pending'"
           :aria-pressed="tab === 'pending'"
           @click="tab = 'pending'"
+        />
+        <Button
+          label="In progress"
+          size="small"
+          :outlined="tab !== 'active'"
+          :aria-pressed="tab === 'active'"
+          @click="tab = 'active'"
         />
         <Button
           label="All orders"
@@ -179,12 +265,13 @@ watch([tab, menuId], () => {
         :show-menu="menus.length > 1"
         :busy="busyId === order.id"
         @decide="decide"
+        @progress="progress"
       />
     </div>
 
     <div v-if="loading" class="empty-panel">Loading...</div>
     <div v-else-if="!shown.length && !error" class="empty-panel">
-      {{ tab === 'pending' ? 'No orders are waiting.' : 'No orders yet.' }}
+      {{ emptyText }}
     </div>
 
     <Button
@@ -208,6 +295,7 @@ watch([tab, menuId], () => {
 
 .orders-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 

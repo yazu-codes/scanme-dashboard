@@ -4,7 +4,12 @@ import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 
-import { formatCents, orderPlace } from '@/utils/orderUtils'
+import {
+  ORDER_STATUS_LABELS,
+  formatCents,
+  orderPlace,
+  orderSteps,
+} from '@/utils/orderUtils'
 
 const props = defineProps({
   order: { type: Object, required: true },
@@ -12,19 +17,20 @@ const props = defineProps({
   busy: Boolean,
 })
 
-const emit = defineEmits(['decide'])
+const emit = defineEmits(['decide', 'progress'])
 
 const note = ref('')
 
 const pending = computed(() => props.order.status === 'pending')
 
-const statusClass = computed(
-  () =>
-    ({
-      pending: 'warning',
-      confirmed: 'success',
-    })[props.order.status] || 'danger'
-)
+const steps = computed(() => orderSteps(props.order))
+
+const accepted = computed(() => steps.value.includes(props.order.status))
+
+const statusClass = computed(() => {
+  if (pending.value) return 'warning'
+  return accepted.value ? 'success' : 'danger'
+})
 
 /* The point the guest chose, which can be more exact than the address. */
 const mapUrl = computed(() => {
@@ -56,7 +62,7 @@ const time = computed(() =>
         </small>
       </div>
 
-      <span class="order-status" :class="statusClass">{{ order.status }}</span>
+      <span class="order-status" :class="statusClass">{{ ORDER_STATUS_LABELS[order.status] || order.status }}</span>
     </header>
 
     <ul class="order-items">
@@ -107,6 +113,20 @@ const time = computed(() =>
     <p v-if="!pending && order.owner_note" class="order-reply">
       Your note: {{ order.owner_note }}
     </p>
+
+    <div v-if="accepted" class="order-steps" role="group" aria-label="Order progress">
+      <button
+        v-for="step in steps"
+        :key="step"
+        type="button"
+        :class="{ current: step === order.status }"
+        :aria-pressed="step === order.status"
+        :disabled="busy || step === order.status"
+        @click="emit('progress', order, step)"
+      >
+        {{ ORDER_STATUS_LABELS[step] }}
+      </button>
+    </div>
 
     <form v-if="pending" class="order-actions" @submit.prevent>
       <InputText
@@ -169,7 +189,6 @@ const time = computed(() =>
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  text-transform: capitalize;
 }
 
 .order-status.warning {
@@ -246,6 +265,37 @@ const time = computed(() =>
 .order-reply {
   margin: 0;
   color: #6b7280;
+}
+
+.order-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.order-steps button {
+  flex: 1 1 auto;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #9ca3af;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f2937;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.order-steps button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.order-steps button.current {
+  border-color: #166534;
+  background: #166534;
+  color: #fff;
+  opacity: 1;
 }
 
 .order-actions {

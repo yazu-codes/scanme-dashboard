@@ -4,6 +4,27 @@ export const ORDER_TYPES = [
   { value: 'delivery', label: 'Delivery', icon: 'pi pi-car' },
 ]
 
+export const ORDER_STATUS_LABELS = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  preparing: 'Preparing',
+  picked_up: 'Picked up',
+  delivered: 'Delivered',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+}
+
+/* The steps after an order was accepted. Only a delivery gets picked up. */
+export function orderSteps(order) {
+  const steps = ['confirmed', 'preparing', 'picked_up', 'delivered']
+
+  return order.type === 'delivery' || order.status === 'picked_up'
+    ? steps
+    : steps.filter(step => step !== 'picked_up')
+}
+
+export const ACTIVE_STATUSES = ['confirmed', 'preparing', 'picked_up']
+
 /* Menus store the accepted types as "table,delivery". */
 export const parseOrderTypes = value =>
   String(value || '').split(',').filter(Boolean)

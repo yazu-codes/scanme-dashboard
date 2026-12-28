@@ -59,6 +59,7 @@ async function request(token, path, options = {}) {
   return body
 }
 
+/* status: one status, or several as "confirmed,preparing" */
 export function listOrders(token, { menuId, status, beforeId, limit } = {}) {
   const query = new URLSearchParams()
   if (menuId) query.set('menu_id', menuId)
@@ -74,6 +75,14 @@ export function decideOrder(token, id, decision, note) {
   return request(token, `/orders/${encodeURIComponent(id)}/${decision}`, {
     method: 'POST',
     body: JSON.stringify({ note }),
+  })
+}
+
+/* status: confirmed, preparing, picked_up or delivered */
+export function setOrderStatus(token, id, status) {
+  return request(token, `/orders/${encodeURIComponent(id)}/status`, {
+    method: 'POST',
+    body: JSON.stringify({ status }),
   })
 }
 
