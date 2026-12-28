@@ -26,6 +26,15 @@ const statusClass = computed(
     })[props.order.status] || 'danger'
 )
 
+/* The point the guest chose, which can be more exact than the address. */
+const mapUrl = computed(() => {
+  const { customer_lat: lat, customer_lng: lng } = props.order
+
+  return typeof lat === 'number' && typeof lng === 'number'
+    ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+    : null
+})
+
 const time = computed(() =>
   new Date(props.order.created_at).toLocaleString(undefined, {
     day: 'numeric',
@@ -81,7 +90,13 @@ const time = computed(() =>
       </template>
       <template v-if="order.customer_address">
         <dt>Address</dt>
-        <dd>{{ order.customer_address }}</dd>
+        <dd>
+          {{ order.customer_address }}
+          <a v-if="mapUrl" :href="mapUrl" target="_blank" rel="noopener noreferrer" class="order-map">
+            <i class="pi pi-map-marker" aria-hidden="true" />
+            Open on the map
+          </a>
+        </dd>
       </template>
       <template v-if="order.customer_note">
         <dt>Note</dt>
@@ -220,6 +235,12 @@ const time = computed(() =>
 
 .order-customer dd {
   margin: 0;
+}
+
+.order-map {
+  display: block;
+  margin-top: 2px;
+  color: #1d4ed8;
 }
 
 .order-reply {
