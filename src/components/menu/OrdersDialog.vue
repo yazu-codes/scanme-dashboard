@@ -281,6 +281,7 @@ watch([tab, menuId], () => {
           :order="order"
           :show-menu="menus.length > 1"
           :busy="busyId === order.id"
+          :delivery-area="menus.find(menu => menu.id === order.menu_id)?.delivery_area"
           @decide="decide"
           @progress="progress"
         />

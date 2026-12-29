@@ -1005,6 +1005,14 @@ onMounted(
               :key="dashboard.draftMenu.value.id"
               :order-types="dashboard.draftMenu.value.order_types"
               :order-hours="dashboard.draftMenu.value.order_hours"
+              :delivery-area="dashboard.draftMenu.value.delivery_area"
+              :save-area="
+                area =>
+                  dashboard.setDeliveryArea(
+                    dashboard.draftMenu.value.id,
+                    area
+                  )
+              "
               :save-hours="
                 hours =>
                   dashboard.setOrderHours(

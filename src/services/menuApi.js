@@ -182,6 +182,19 @@ export function createMenuApi({
         }
       ),
 
+    /* area: { lat, lng, radius_km }, or null for none */
+    setDeliveryArea: (id, area) =>
+      request(
+        `/delivery-area/${encodeURIComponent(id)}`,
+        {
+          method: 'PUT',
+
+          body: JSON.stringify({
+            delivery_area: area,
+          }),
+        }
+      ),
+
     /* hours: see utils/orderHours */
     setOrderHours: (id, hours) =>
       request(

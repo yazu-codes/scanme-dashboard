@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 
+import { orderDistance } from '@/utils/deliveryArea'
 import {
   ORDER_STATUS_LABELS,
   formatCents,
@@ -15,6 +16,8 @@ const props = defineProps({
   order: { type: Object, required: true },
   showMenu: Boolean,
   busy: Boolean,
+  /* of the order's menu: { lat, lng, radius_km } */
+  deliveryArea: { type: Object, default: null },
 })
 
 const emit = defineEmits(['decide', 'progress'])
@@ -40,6 +43,8 @@ const mapUrl = computed(() => {
     ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
     : null
 })
+
+const distance = computed(() => orderDistance(props.order, props.deliveryArea))
 
 const time = computed(() =>
   new Date(props.order.created_at).toLocaleString(undefined, {
@@ -102,6 +107,9 @@ const time = computed(() =>
             <i class="pi pi-map-marker" aria-hidden="true" />
             Open on the map
           </a>
+          <small v-if="distance" class="order-distance" :class="{ outside: distance.outside }">
+            {{ distance.km.toFixed(1) }} km away{{ distance.outside ? ', outside the delivery area' : '' }}
+          </small>
         </dd>
       </template>
       <template v-if="order.customer_note">
@@ -157,6 +165,16 @@ const time = computed(() =>
 </template>
 
 <style scoped>
+.order-distance {
+  display: block;
+  color: #6b7280;
+}
+
+.order-distance.outside {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
 .order-card {
   border: 1px solid #e5e7eb;
   border-radius: 10px;

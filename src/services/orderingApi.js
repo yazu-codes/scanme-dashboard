@@ -116,3 +116,24 @@ export function setFeeRate(token, { menuId, percent, from }) {
     body: JSON.stringify({ menu_id: menuId, percent, from }),
   })
 }
+
+/*
+ * For the restaurant's own location. Always OpenStreetMap's addresses: that is
+ * the map the dashboard shows, also when guests get Google's.
+ */
+export async function searchAddress(query) {
+  let response
+
+  try {
+    response = await fetch(`${ORDERING_API_BASE}/geocode/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, map: 'osm' }),
+    })
+    if (response.ok) return (await response.json()).places
+  } catch {
+    // Same as an answer that isn't one.
+  }
+
+  throw new OrderingError('Search is not available right now.', response?.status || 0)
+}

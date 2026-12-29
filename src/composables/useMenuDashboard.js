@@ -711,6 +711,13 @@ export function useMenuDashboard() {
     applyToMenu(menuId, { order_hours })
   }
 
+  async function setDeliveryArea(menuId, area) {
+    const { delivery_area } =
+      await api.value.setDeliveryArea(menuId, area)
+
+    applyToMenu(menuId, { delivery_area })
+  }
+
   /* To every copy of the menu that is in use. */
   function applyToMenu(menuId, values) {
     for (const menu of [
@@ -838,5 +845,6 @@ export function useMenuDashboard() {
     toggleYumm,
     setOrderTypes,
     setOrderHours,
+    setDeliveryArea,
   }
 }

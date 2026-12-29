@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 
+import DeliveryAreaForm from '@/components/menu/DeliveryAreaForm.vue'
 import OrderHoursForm from '@/components/menu/OrderHoursForm.vue'
 
 import { hasHours } from '@/utils/orderHours'
@@ -14,6 +15,10 @@ const props = defineProps({
   orderHours: { type: Object, default: null },
   /* async (hours) => void, throws when it can't be saved */
   saveHours: { type: Function, required: true },
+  /* { lat, lng, radius_km } or null */
+  deliveryArea: { type: Object, default: null },
+  /* async (area | null) => void, throws when it can't be saved */
+  saveArea: { type: Function, required: true },
 })
 
 const selected = ref([])
@@ -94,6 +99,12 @@ async function change(types) {
       :hours="orderHours?.[type.value]"
       :copy-from="otherHours(type.value)"
       :save="week => saveHours({ ...orderHours, [type.value]: week })"
+    />
+
+    <DeliveryAreaForm
+      v-if="parseOrderTypes(orderTypes).includes('delivery')"
+      :area="deliveryArea"
+      :save="saveArea"
     />
   </div>
 </template>
