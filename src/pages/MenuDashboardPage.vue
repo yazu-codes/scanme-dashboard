@@ -1004,6 +1004,14 @@ onMounted(
             <MenuOrderingForm
               :key="dashboard.draftMenu.value.id"
               :order-types="dashboard.draftMenu.value.order_types"
+              :order-hours="dashboard.draftMenu.value.order_hours"
+              :save-hours="
+                hours =>
+                  dashboard.setOrderHours(
+                    dashboard.draftMenu.value.id,
+                    hours
+                  )
+              "
               :save="
                 types =>
                   dashboard.setOrderTypes(

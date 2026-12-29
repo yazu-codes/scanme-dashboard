@@ -182,6 +182,19 @@ export function createMenuApi({
         }
       ),
 
+    /* hours: see utils/orderHours */
+    setOrderHours: (id, hours) =>
+      request(
+        `/order-hours/${encodeURIComponent(id)}`,
+        {
+          method: 'PUT',
+
+          body: JSON.stringify({
+            order_hours: hours,
+          }),
+        }
+      ),
+
     /*
     |--------------------------------------------------------------------------
     | Yumm

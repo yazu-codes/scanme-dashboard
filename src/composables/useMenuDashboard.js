@@ -701,13 +701,25 @@ export function useMenuDashboard() {
     const { order_types } =
       await api.value.setOrderTypes(menuId, types)
 
+    applyToMenu(menuId, { order_types })
+  }
+
+  async function setOrderHours(menuId, hours) {
+    const { order_hours } =
+      await api.value.setOrderHours(menuId, hours)
+
+    applyToMenu(menuId, { order_hours })
+  }
+
+  /* To every copy of the menu that is in use. */
+  function applyToMenu(menuId, values) {
     for (const menu of [
       ...menus.value,
       currentMenu.value,
       draftMenu.value,
     ]) {
       if (menu && String(menu.id) === String(menuId)) {
-        menu.order_types = order_types
+        Object.assign(menu, values)
       }
     }
   }
@@ -825,5 +837,6 @@ export function useMenuDashboard() {
     toggleSuspended,
     toggleYumm,
     setOrderTypes,
+    setOrderHours,
   }
 }
